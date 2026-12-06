@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Scam Reporting</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%234f83ff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <h1>Scam Reporting</h1>
+    <div class="user-bar">
+      <span id="userStatus" class="muted">Checking session&hellip;</span>
+      <button id="refreshUserBtn" class="btn btn-small" type="button">Refresh</button>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- Account: login and register -->
+    <section class="card">
+      <h2>Account</h2>
+
+      <div class="tabs">
+        <button class="tab is-active" type="button" data-panel="loginPanel">Login</button>
+        <button class="tab" type="button" data-panel="registerPanel">Register</button>
+      </div>
+
+      <form id="loginForm" class="panel" data-panel="loginPanel">
+        <label for="loginUsername">Username or email</label>
+        <input id="loginUsername" type="text" autocomplete="username" required>
+
+        <label for="loginPassword">Password</label>
+        <input id="loginPassword" type="password" autocomplete="current-password" required>
+
+        <label for="loginCode">Verification code</label>
+        <input id="loginCode" type="text" inputmode="numeric" maxlength="6" placeholder="Required for unverified accounts">
+        <p class="hint important">Very important: an unverified account cannot log in until this code is verified.</p>
+
+        <button class="btn" type="submit">Log in</button>
+      </form>
+
+      <form id="registerForm" class="panel" data-panel="registerPanel" hidden>
+        <label for="registerUsername">Username</label>
+        <input id="registerUsername" type="text" autocomplete="username" required>
+
+        <label for="registerEmail">Email</label>
+        <input id="registerEmail" type="email" autocomplete="email" required>
+
+        <label for="registerPassword">Password (8+ characters)</label>
+        <input id="registerPassword" type="password" autocomplete="new-password" minlength="8" required>
+
+        <label for="registerCode">Verification code</label>
+        <input id="registerCode" type="text" inputmode="numeric" maxlength="6" placeholder="Code from your email">
+        <p class="hint important">Very important: create the account once, then enter the emailed code here to activate it.</p>
+
+        <button class="btn" type="submit">Create account</button>
+      </form>
+
+      <p id="authMessage" class="message" hidden></p>
+    </section>
+
+    <!-- Create report -->
+    <section class="card">
+      <h2>Create Scam Report</h2>
+
+      <form id="reportForm">
+        <label for="scamType">Scam type</label>
+        <select id="scamType" required>
+          <option value="PHISHING">PHISHING</option>
+          <option value="IMPERSONATION">IMPERSONATION</option>
+          <option value="FAKE_STORE">FAKE_STORE</option>
+          <option value="OTHER">OTHER</option>
+        </select>
+
+        <label for="contactOrIban">Contact or IBAN</label>
+        <input id="contactOrIban" type="text" maxlength="255" required>
+
+        <label for="description">Description</label>
+        <textarea id="description" rows="4" required></textarea>
+
+        <button class="btn" type="submit">Submit report</button>
+      </form>
+
+      <p id="reportMessage" class="message" hidden></p>
+    </section>
+
+    <!-- View report -->
+    <section class="card">
+      <h2>View Report by ID</h2>
+
+      <form id="viewForm">
+        <label for="reportId">Report ID</label>
+        <div class="row">
+          <input id="reportId" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="e.g. 6" required>
+          <button class="btn" type="submit">Load report</button>
+        </div>
+      </form>
+
+      <p id="viewMessage" class="message" hidden></p>
+
+      <dl id="reportDetails" class="details" hidden>
+        <dt>ID</dt>
+        <dd data-field="id"></dd>
+
+        <dt>Reporter</dt>
+        <dd data-field="reporterUsername"></dd>
+
+        <dt>Scam type</dt>
+        <dd data-field="scamType"></dd>
+
+        <dt>Contact or IBAN</dt>
+        <dd data-field="contactOrIban"></dd>
+
+        <dt>Description</dt>
+        <dd data-field="description"></dd>
+
+        <dt>Status</dt>
+        <dd data-field="status"></dd>
+
+        <dt>Created at</dt>
+        <dd data-field="createdAt"></dd>
+
+        <dt>Updated at</dt>
+        <dd data-field="updatedAt"></dd>
+      </dl>
+    </section>
+
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    async function request(path, options = {}) {
+      const response = await fetch(path, {
+        credentials: 'include',
+        ...options,
+        headers: {
+          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+          ...(options.headers || {})
+        }
+      });
+
+      const text = await response.text();
+      let data = null;
+      if (text) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = { message: text };
+        }
+      }
+
+      if (!response.ok) {
+        const error = new Error((data && data.message) || `Request failed (${response.status})`);
+        error.status = response.status;
+        throw error;
+      }
+      return data;
+    }
+
+    function showMessage(element, text, kind) {
+      element.textContent = text;
+      element.className = `message ${kind}`;
+      element.hidden = false;
+    }
+
+    function showPanel(panelId) {
+      document.querySelectorAll('.tab').forEach((tab) => {
+        tab.classList.toggle('is-active', tab.dataset.panel === panelId);
+      });
+      document.querySelectorAll('.panel').forEach((panel) => {
+        panel.hidden = panel.dataset.panel !== panelId;
+      });
+      $('authMessage').hidden = true;
+    }
+
+    document.querySelectorAll('.tab').forEach((tab) => {
+      tab.addEventListener('click', () => showPanel(tab.dataset.panel));
+    });
+
+    function verifyEmail(email, code) {
+      return request('/api/auth/verify-email', {
+        method: 'POST',
+        body: JSON.stringify({ email, code })
+      });
+    }
+
+    async function loadCurrentUser() {
+      const status = $('userStatus');
+      status.textContent = 'Checking session\u2026';
+      status.className = 'muted';
+
+      try {
+        const user = await request('/api/auth/me');
+        status.textContent = `Signed in as ${user.username} (${user.role})`;
+        status.className = 'ok-text';
+      } catch {
+        status.textContent = 'Not signed in';
+        status.className = 'muted';
+      }
+    }
+
+    $('refreshUserBtn').addEventListener('click', loadCurrentUser);
+
+    $('loginForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+
+      const identifier = $('loginUsername').value.trim();
+      const password = $('loginPassword').value;
+      const code = $('loginCode').value.trim();
+      const payload = JSON.stringify({ username: identifier, password });
+
+      try {
+        let result;
+
+        try {
+          result = await request('/api/auth/login', { method: 'POST', body: payload });
+        } catch (error) {
+          if (!/not verified/i.test(error.message)) {
+            throw error;
+          }
+          if (!code || !identifier.includes('@')) {
+            error.message += ' Use the Register tab with your email and the code to verify the account.';
+            throw error;
+          }
+          await verifyEmail(identifier, code);
+          result = await request('/api/auth/login', { method: 'POST', body: payload });
+        }
+
+        let message = result.message || 'Login successful.';
+
+        if (code && result.user && result.user.email) {
+          try {
+            const verified = await verifyEmail(result.user.email, code);
+            message += ` ${verified.message}`;
+          } catch {
+            // Already signed in, so a failed extra verification does not block login.
+          }
+        }
+
+        showMessage($('authMessage'), message, 'ok');
+        await loadCurrentUser();
+      } catch (error) {
+        showMessage($('authMessage'), error.message, 'err');
+      }
+    });
+
+    $('registerForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+
+      const username = $('registerUsername').value.trim();
+      const email = $('registerEmail').value.trim();
+      const password = $('registerPassword').value;
+      const code = $('registerCode').value.trim();
+
+      try {
+        try {
+          await request('/api/auth/register', {
+            method: 'POST',
+            body: JSON.stringify({ username, email, password })
+          });
+        } catch (error) {
+          if (error.status !== 409 || !code) {
+            throw error;
+          }
+          // The account was created by a previous submit; continue to verification.
+        }
+
+        if (!code) {
+          showMessage($('authMessage'), `Account created. Check ${email} for the verification code, paste it above and submit again.`, 'ok');
+          return;
+        }
+
+        const verified = await verifyEmail(email, code);
+        showMessage($('authMessage'), `${verified.message || 'Email verified.'} You can now log in.`, 'ok');
+      } catch (error) {
+        showMessage($('authMessage'), error.message, 'err');
+      }
+    });
+
+    $('reportForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        const created = await request('/api/reports', {
+          method: 'POST',
+          body: JSON.stringify({
+            scamType: $('scamType').value,
+            contactOrIban: $('contactOrIban').value.trim(),
+            description: $('description').value.trim()
+          })
+        });
+        showMessage($('reportMessage'), `Report #${created.id} submitted successfully.`, 'ok');
+        $('reportForm').reset();
+      } catch (error) {
+        showMessage($('reportMessage'), error.message, 'err');
+      }
+    });
+
+    function formatInstant(value) {
+      return value ? new Date(value).toLocaleString() : '\u2014';
+    }
+
+    $('viewForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const id = $('reportId').value.trim();
+
+      if (!/^\d+$/.test(id)) {
+        showMessage($('viewMessage'), 'Enter a numeric report ID.', 'err');
+        return;
+      }
+
+      try {
+        const report = await request(`/api/reports/${encodeURIComponent(id)}`);
+        $('reportDetails').hidden = false;
+        $('viewMessage').hidden = true;
+
+        $('reportDetails').querySelectorAll('[data-field]').forEach((cell) => {
+          const field = cell.dataset.field;
+          const value = report[field];
+          cell.textContent = (field === 'createdAt' || field === 'updatedAt')
+            ? formatInstant(value)
+            : (value ?? '\u2014');
+        });
+      } catch (error) {
+        $('reportDetails').hidden = true;
+        showMessage($('viewMessage'), error.message, 'err');
+      }
+    });
+
+    loadCurrentUser();
+  </script>
+
+</body>
+</html>
